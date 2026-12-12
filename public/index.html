@@ -115,6 +115,13 @@ dl.kv dd{margin:0;font-weight:700;text-align:right}
 .ccard-foot{border-top:1px solid var(--line-soft);padding:10px 16px 12px;display:flex;flex-direction:column;gap:8px}
 .ccard-row{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
 .ccard-row select{flex:1}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pg{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.pg select{width:100%;padding-left:6px;padding-right:2px;font-size:13.5px}
+table.ct td.pg-td{width:96px;padding-left:6px;padding-right:6px}
+table.ct td.pg-td select{width:100%;font-size:13.5px}
+.f-inline{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted)}
+.f-inline select{max-width:300px}
 .ccard-open{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-size:13.5px;font-weight:600;color:var(--brand);cursor:pointer}
 .ccard-open:hover{text-decoration:underline}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line-soft);border-radius:8px;background:#fff;margin-bottom:24px}
@@ -220,7 +227,7 @@ details.sem[open]>summary{border-bottom:1px solid var(--line-soft)}
 .sem-gwa{margin-left:auto;font-size:14px;color:var(--muted)}
 .sem-gwa b{color:var(--ink)}
 .ctable{overflow-x:auto}
-table.ct{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}
+table.ct{width:100%;border-collapse:collapse;font-size:14px;min-width:820px}
 table.ct th,table.ct td{padding:8px 16px;border-bottom:1px solid var(--line-soft);text-align:left}
 table.ct th{font-weight:700;font-size:13px;color:var(--muted)}
 table.ct td.u{text-align:center;width:60px}
@@ -424,7 +431,7 @@ function normalize(raw){
   if(!PROGRAMS[s.program])s.program=PENDING_PROGRAM||'BSIT-WD';setProgram(s.program);
   if(typeof s.term!=='number')s.term=((s.year||3)-1)*2+((s.sem||1)-1);s.term=Math.max(0,Math.min(CUR.length-1,s.term));if(!['mine','course','gwa','ref','acct'].includes(s.tab))s.tab='mine';
   if(!s.v||s.v<2)s.tab='mine';s.v=3;
-  s.gwa=s.gwa||{};s.gwa.grades=s.gwa.grades||{};s.gwa.elect=s.gwa.elect||{};s.gwa.nstp=!!s.gwa.nstp;
+  s.gwa=s.gwa||{};s.gwa.grades=s.gwa.grades||{};s.gwa.elect=s.gwa.elect||{};s.gwa.nstp=!!s.gwa.nstp;s.gwa.periods=s.gwa.periods||{};if(!['avg','erp'].includes(s.gwa.pmethod))s.gwa.pmethod='avg';
   if(!s.subjects.length){const c=CUR[s.term].c[0];const x=blankSubject();x.code=c[0];x.name=c[1];applyDefaultShares(x);s.subjects.push(x)}
   s.subjects.forEach(ensureErp);
   if(!s.subjects.some(x=>x.id===s.cur))s.cur=s.subjects[0].id;
@@ -625,6 +632,25 @@ function openSubject(code,name){
   S.cur=x.id;return x;
 }
 function calcGradeFor(code){const x=findSubject(code);if(!x)return null;return compute(x)[2].grade}
+const POPTS=[['','—'],['1.00','1.00'],['1.25','1.25'],['1.50','1.50'],['1.75','1.75'],['2.00','2.00'],['2.25','2.25'],['2.50','2.50'],['2.75','2.75'],['3.00','3.00'],['5.00','5.00']];
+const PKEYS=[['p','Prelim'],['m','Midterm'],['f','Finals']];
+function periodOptions(sel){return POPTS.map(o=>`<option value="${o[0]}"${sel===o[0]?' selected':''}>${o[1]}</option>`).join('')}
+function periodsOf(slot){return S.gwa.periods[slot]||{}}
+/* Final grade from the three period grades.
+   avg: average of the three, rounded to the nearest grade step (1.00-3.00); above 3.00 is 5.00.
+   erp: HAU's ERP pools scores across periods, so the Finals grade is already the final grade. */
+function periodFinal(slot){
+  const q=periodsOf(slot);
+  if(S.gwa.pmethod==='erp')return q.f?(+q.f):null;
+  if(!q.p||!q.m||!q.f)return null;
+  const a=(+q.p + +q.m + +q.f)/3;
+  if(a>3.0001)return 5;
+  return Math.min(3,Math.max(1,Math.round(a*4)/4));
+}
+function periodAvg(slot){const q=periodsOf(slot);if(!q.p||!q.m||!q.f)return null;return (+q.p + +q.m + +q.f)/3}
+function applyPeriodFinal(slot){const g=periodFinal(slot);if(g!=null)S.gwa.grades[slot]=g.toFixed(2);return g}
+function periodInputs(slot,ctx){const q=periodsOf(slot);
+  return PKEYS.map(([k,n])=>`<label class="pg"><span>${n}</span><select id="pg-${ctx}-${slot}-${k}" data-g="p.${slot}.${k}" aria-label="${n} grade for ${esc(slot)}">${periodOptions(q[k]||'')}</select></label>`).join('')}
 function gradeOptions(sel){return GOPTS.map(o=>`<option value="${o[0]}"${sel===o[0]?' selected':''}>${o[1]}</option>`).join('')}
 function electOptions(ch){return `<option value="">Choose elective…</option>${ELECT.map(e=>`<option value="${e[0]}"${ch===e[0]?' selected':''}>${e[0]} · ${esc(e[1])}</option>`).join('')}`}
 
@@ -656,6 +682,7 @@ function renderMine(){
         <div class="ccard-meta">${x.units} units</div>${elec}${hint}
       </div>
       <div class="ccard-foot">
+        <div class="pgrid">${periodInputs(x.slot,'m')}</div>
         <label class="ccard-row" for="m-${x.slot}">Final grade <select id="m-${x.slot}" data-g="g.${x.slot}">${gradeOptions(sel)}</select></label>
         <button class="ccard-open" data-act="open-sub" data-code="${esc(x.code)}" data-name="${esc(x.title)}" data-pending="${x.pending?1:''}" aria-label="Open grades for ${esc(x.code)}">Open grades</button>
       </div></article>`}).join('');
@@ -666,7 +693,7 @@ function renderMine(){
       <div class="semsel">
         <label class="f" for="selTerm">Year and term<select id="selTerm">${CUR.map((t,i)=>`<option value="${i}"${semIdx()===i?' selected':''}>${esc(termName(t))}</option>`).join('')}</select></label>
       </div></div>
-    <p class="lead">Open a subject to compute its grade from your scores, or pick the final grade if you already know it.</p>
+    <p class="lead">Enter your Prelim, Midterm and Finals grades and your final grade fills in, or open a subject to compute it from your scores.</p>
     <div class="stats">
       <div class="stat"><div class="k">Semestral GWA</div><div class="v">${c.gwa==null?'—':c.gwa.toFixed(3)}</div></div>
       <div class="stat"><div class="k">Subjects graded</div><div class="v">${list.length-c.missing}<span class="of">of ${list.length}</span></div></div>
@@ -807,9 +834,10 @@ function renderGWA(){
       let title=esc(r.title);
       if(isE){const ch=S.gwa.elect[r.code]||'';const e=ELECT.find(x=>x[0]===ch);title=`${e?esc(e[1]):esc(r.title)}<select class="elec" id="el-g-${r.code}" data-g="e.${r.code}" aria-label="Choose ${esc(r.title)}">${electOptions(ch)}</select>`}
       return `<tr><td class="code">${isE&&S.gwa.elect[r.code]?esc(S.gwa.elect[r.code]):r.code}${r.nstp?' <span class="muted small">(NSTP)</span>':''}</td><td>${title}</td><td class="u">${r.units}</td>
-        <td class="g"><select id="g-${r.code}" data-g="g.${r.code}" aria-label="Grade for ${r.code}">${gradeOptions(sel)}</select></td></tr>`}).join('');
+        ${PKEYS.map(([k,n])=>`<td class="pg-td"><select id="pg-g-${r.code}-${k}" data-g="p.${r.code}.${k}" aria-label="${n} grade for ${r.code}">${periodOptions(periodsOf(r.code)[k]||'')}</select></td>`).join('')}
+        <td class="g"><select id="g-${r.code}" data-g="g.${r.code}" aria-label="Final grade for ${r.code}">${gradeOptions(sel)}</select></td></tr>`}).join('');
     return `<details class="sem"${k===cur?' open':''}><summary><span class="sem-name">${termName(sem)}</span><span id="ss${k}"></span><span class="sem-gwa">GWA <b id="sg${k}">—</b> · <span id="su${k}"></span></span></summary>
-      <div class="ctable"><table class="ct"><thead><tr><th>Code</th><th>Subject</th><th>Units</th><th>Grade</th></tr></thead><tbody>${rows}</tbody></table></div></details>`}).join('');
+      <div class="ctable"><table class="ct"><thead><tr><th>Code</th><th>Subject</th><th>Units</th><th>Prelim</th><th>Midterm</th><th>Finals</th><th>Final grade</th></tr></thead><tbody>${rows}</tbody></table></div></details>`}).join('');
   document.getElementById('panel-gwa').innerHTML=`
     <div class="page-head"><h1>General Weighted Average</h1></div>
     <div class="stats">
@@ -820,9 +848,12 @@ function renderGWA(){
     </div>
     <div class="opts">
       <label><input type="checkbox" id="optNstp" data-g="nstp"${S.gwa.nstp?' checked':''}> Count CWTS (NSTP) in the GWA</label>
+      <label class="f-inline" for="optPmethod">Final grade from period grades
+        <select id="optPmethod" data-g="pmethod"><option value="avg"${S.gwa.pmethod==='avg'?' selected':''}>Average of Prelim, Midterm and Finals</option><option value="erp"${S.gwa.pmethod==='erp'?' selected':''}>Finals grade is the final grade (ERP)</option></select></label>
       <button class="btn" data-act="pdf-gwa">Download PDF</button><button class="btn" data-act="clear-gwa" id="clearGwa">Clear all grades</button>
     </div><div class="msg" id="gwaMsg"></div>
     ${sems}
+    <p class="note">Enter Prelim, Midterm and Finals and the final grade fills in for you. With the average, the result is rounded to the nearest grade step, and an average above 3.00 is a 5.00. You can still pick the final grade yourself.</p>
     <p class="note">FA (6.0) and UW (8.0) count as 5.0. DRP (9.0), INC and blank subjects are left out. PE (TPE) is included, as the handbook requires.</p>`;
   updateGWA();
 }
@@ -1036,11 +1067,15 @@ function onField(e){
     updateCourse();return}
   const g=el.dataset.g;if(!g)return;
   if(g==='nstp')S.gwa.nstp=el.checked;
+  else if(g==='pmethod'){if(!ch)return;S.gwa.pmethod=el.value;Object.keys(S.gwa.periods).forEach(applyPeriodFinal)}
+  else if(g.startsWith('p.')){if(!ch)return;const [,slot,k]=g.split('.');const q=S.gwa.periods[slot]=S.gwa.periods[slot]||{};
+    if(el.value)q[k]=el.value;else delete q[k];if(!q.p&&!q.m&&!q.f)delete S.gwa.periods[slot];applyPeriodFinal(slot);
+    save();const inGwa=!!el.closest('#panel-gwa');renderMine();if(inGwa){const f=document.getElementById('g-'+slot);if(f)f.value=S.gwa.grades[slot]||'';updateGWA()}else renderGWA();return}
   else if(g.startsWith('g.')){const c=g.slice(2);if(el.value)S.gwa.grades[c]=el.value;else delete S.gwa.grades[c]}
   else if(g.startsWith('e.'))S.gwa.elect[g.slice(2)]=el.value;
   save();
   if(ch){const inGwa=!!el.closest('#panel-gwa');renderMine();
-    if(inGwa&&!g.startsWith('e.'))updateGWA();else renderGWA();
+    if(inGwa&&!g.startsWith('e.')&&g!=='pmethod')updateGWA();else renderGWA();
     if(g.startsWith('e.'))renderCourse();}
 }
 root.addEventListener('input',onField);
@@ -1069,7 +1104,7 @@ root.addEventListener('click',e=>{
   if(a==='del-item'){const p=s.periods[+b.dataset.i];p.items.splice(+b.dataset.j,1);if(!p.items.length)p.items.push({n:'',s:'',m:''});syncErpFromItems(s);save();renderCourse();return}
   if(a==='add-sub'){const n=blankSubject();n.name='Custom subject';S.subjects.push(n);S.cur=n.id;save();renderCourse();renderCrumbs();const c=document.getElementById('sCode');if(c){c.closest('details').open=true;c.focus()}return}
   if(a==='del-sub'){const t=arm(b,'Click again to clear all scores',delArm);if(t){delArm=t;return}delArm=0;s.periods=[blankPeriod(),blankPeriod(),blankPeriod()];s.erp={cols:s.erp.cols.map(c=>c.map(x=>({l:x.l,m:x.m,s:''}))),ex:s.erp.ex.map(x=>({m:x.m,s:''}))};save();renderCourse();return}
-  if(a==='clear-gwa'){const t=arm(b,'Click again to clear',clrArm);if(t){clrArm=t;return}clrArm=0;S.gwa.grades={};save();renderGWA();renderMine();return}
+  if(a==='clear-gwa'){const t=arm(b,'Click again to clear',clrArm);if(t){clrArm=t;return}clrArm=0;S.gwa.grades={};S.gwa.periods={};save();renderGWA();renderMine();return}
   if(a==='send'){
     const g=compute(s)[2].grade;const m=document.getElementById('sendMsg');
     if(g==null){m.textContent='Finish all three periods first.';return}
