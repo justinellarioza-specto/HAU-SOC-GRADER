@@ -121,7 +121,9 @@ dl.kv dd{margin:0;font-weight:700;text-align:right}
 table.ct td.pg-td{width:96px;padding-left:6px;padding-right:6px}
 table.ct td.pg-td select{width:100%;font-size:13.5px}
 .f-inline{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted)}
-.f-inline select{max-width:300px}
+.f-inline select{max-width:420px}
+.pnote{margin:0;font-size:12.5px;color:var(--muted)}
+.pnote b{color:var(--ink);font-weight:600}
 .ccard-open{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-size:13.5px;font-weight:600;color:var(--brand);cursor:pointer}
 .ccard-open:hover{text-decoration:underline}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line-soft);border-radius:8px;background:#fff;margin-bottom:24px}
@@ -431,7 +433,7 @@ function normalize(raw){
   if(!PROGRAMS[s.program])s.program=PENDING_PROGRAM||'BSIT-WD';setProgram(s.program);
   if(typeof s.term!=='number')s.term=((s.year||3)-1)*2+((s.sem||1)-1);s.term=Math.max(0,Math.min(CUR.length-1,s.term));if(!['mine','course','gwa','ref','acct'].includes(s.tab))s.tab='mine';
   if(!s.v||s.v<2)s.tab='mine';s.v=3;
-  s.gwa=s.gwa||{};s.gwa.grades=s.gwa.grades||{};s.gwa.elect=s.gwa.elect||{};s.gwa.nstp=!!s.gwa.nstp;s.gwa.periods=s.gwa.periods||{};if(!['avg','erp'].includes(s.gwa.pmethod))s.gwa.pmethod='avg';
+  s.gwa=s.gwa||{};s.gwa.grades=s.gwa.grades||{};s.gwa.elect=s.gwa.elect||{};s.gwa.nstp=!!s.gwa.nstp;s.gwa.periods=s.gwa.periods||{};if(!['hau','avg','erp'].includes(s.gwa.pmethod))s.gwa.pmethod='hau';
   if(!s.subjects.length){const c=CUR[s.term].c[0];const x=blankSubject();x.code=c[0];x.name=c[1];applyDefaultShares(x);s.subjects.push(x)}
   s.subjects.forEach(ensureErp);
   if(!s.subjects.some(x=>x.id===s.cur))s.cur=s.subjects[0].id;
@@ -637,16 +639,24 @@ const PKEYS=[['p','Prelim'],['m','Midterm'],['f','Finals']];
 function periodOptions(sel){return POPTS.map(o=>`<option value="${o[0]}"${sel===o[0]?' selected':''}>${o[1]}</option>`).join('')}
 function periodsOf(slot){return S.gwa.periods[slot]||{}}
 /* Final grade from the three period grades.
-   avg: average of the three, rounded to the nearest grade step (1.00-3.00); above 3.00 is 5.00.
-   erp: HAU's ERP pools scores across periods, so the Finals grade is already the final grade. */
+   hau: Midterm grade = (Prelim + Midterm) / 2, Final grade = (Midterm grade + Finals) / 2.
+   avg: average of the three.
+   erp: the Finals grade is already the final grade.
+   Results are rounded to the nearest grade step; a tie goes to the higher number, like HAU dropping decimals.
+   Anything above 3.00 is a 5.00. */
+function toStep(a){if(a>3.0001)return 5;return Math.min(3,Math.max(1,Math.floor(a*4+0.5+1e-9)/4))}
+function midtermGrade(slot){const q=periodsOf(slot);return q.p&&q.m?(+q.p + +q.m)/2:null}
 function periodFinal(slot){
   const q=periodsOf(slot);
   if(S.gwa.pmethod==='erp')return q.f?(+q.f):null;
   if(!q.p||!q.m||!q.f)return null;
-  const a=(+q.p + +q.m + +q.f)/3;
-  if(a>3.0001)return 5;
-  return Math.min(3,Math.max(1,Math.round(a*4)/4));
+  const a=S.gwa.pmethod==='avg'?(+q.p + +q.m + +q.f)/3:(midtermGrade(slot)+ +q.f)/2;
+  return toStep(a);
 }
+function periodNote(slot){if(S.gwa.pmethod!=='hau')return '';const mg=midtermGrade(slot);if(mg==null)return '';
+  const q=periodsOf(slot);const fin=q.f?(mg+ +q.f)/2:null;
+  return `<p class="pnote">Midterm grade: <b>${fmtG(mg)}</b> (Prelim + Midterm ÷ 2)${fin!=null?` · Final: <b>${fmtG(fin)}</b> → ${toStep(fin).toFixed(2)}`:''}</p>`}
+function fmtG(x){return (Math.round(x*1000)/1000).toFixed(3).replace(/0$/,'')}
 function periodAvg(slot){const q=periodsOf(slot);if(!q.p||!q.m||!q.f)return null;return (+q.p + +q.m + +q.f)/3}
 function applyPeriodFinal(slot){const g=periodFinal(slot);if(g!=null)S.gwa.grades[slot]=g.toFixed(2);return g}
 function periodInputs(slot,ctx){const q=periodsOf(slot);
@@ -682,7 +692,7 @@ function renderMine(){
         <div class="ccard-meta">${x.units} units</div>${elec}${hint}
       </div>
       <div class="ccard-foot">
-        <div class="pgrid">${periodInputs(x.slot,'m')}</div>
+        <div class="pgrid">${periodInputs(x.slot,'m')}</div>${periodNote(x.slot)}
         <label class="ccard-row" for="m-${x.slot}">Final grade <select id="m-${x.slot}" data-g="g.${x.slot}">${gradeOptions(sel)}</select></label>
         <button class="ccard-open" data-act="open-sub" data-code="${esc(x.code)}" data-name="${esc(x.title)}" data-pending="${x.pending?1:''}" aria-label="Open grades for ${esc(x.code)}">Open grades</button>
       </div></article>`}).join('');
@@ -849,11 +859,11 @@ function renderGWA(){
     <div class="opts">
       <label><input type="checkbox" id="optNstp" data-g="nstp"${S.gwa.nstp?' checked':''}> Count CWTS (NSTP) in the GWA</label>
       <label class="f-inline" for="optPmethod">Final grade from period grades
-        <select id="optPmethod" data-g="pmethod"><option value="avg"${S.gwa.pmethod==='avg'?' selected':''}>Average of Prelim, Midterm and Finals</option><option value="erp"${S.gwa.pmethod==='erp'?' selected':''}>Finals grade is the final grade (ERP)</option></select></label>
+        <select id="optPmethod" data-g="pmethod"><option value="hau"${S.gwa.pmethod==='hau'?' selected':''}>Midterm = (Prelim + Midterm) ÷ 2, Final = (Midterm + Finals) ÷ 2</option><option value="avg"${S.gwa.pmethod==='avg'?' selected':''}>Average of Prelim, Midterm and Finals</option><option value="erp"${S.gwa.pmethod==='erp'?' selected':''}>Finals grade is the final grade (ERP)</option></select></label>
       <button class="btn" data-act="pdf-gwa">Download PDF</button><button class="btn" data-act="clear-gwa" id="clearGwa">Clear all grades</button>
     </div><div class="msg" id="gwaMsg"></div>
     ${sems}
-    <p class="note">Enter Prelim, Midterm and Finals and the final grade fills in for you. With the average, the result is rounded to the nearest grade step, and an average above 3.00 is a 5.00. You can still pick the final grade yourself.</p>
+    <p class="note">Enter Prelim, Midterm and Finals and the final grade fills in for you. By default your midterm grade is (Prelim + Midterm) ÷ 2 and your final grade is (that midterm grade + Finals) ÷ 2. The result is rounded to the nearest grade step (a tie goes to the higher number), and anything above 3.00 is a 5.00. You can still pick the final grade yourself.</p>
     <p class="note">FA (6.0) and UW (8.0) count as 5.0. DRP (9.0), INC and blank subjects are left out. PE (TPE) is included, as the handbook requires.</p>`;
   updateGWA();
 }
